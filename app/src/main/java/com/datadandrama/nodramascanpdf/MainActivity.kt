@@ -944,7 +944,7 @@ private fun HomeStudioScreen(
                             Text("PRO", color = EmeraldMain, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp))
                         }
                     }
-                    Text("Studio Edition v2.3.0 • by DatadanDrama", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Studio Edition v2.4.0 • by DatadanDrama", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Surface(
