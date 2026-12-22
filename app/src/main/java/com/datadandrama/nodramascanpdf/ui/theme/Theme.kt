@@ -16,6 +16,7 @@ val StudioCyan = Color(0xFF06B6D4)
 val StudioRed = Color(0xFFEF4444)
 val StudioViolet = Color(0xFF8B5CF6)
 val StudioSky = Color(0xFF0EA5E9)
+val StudioBlueWord = Color(0xFF2563EB)
 
 private val DarkPalette = darkColorScheme(
     primary = EmeraldMain,

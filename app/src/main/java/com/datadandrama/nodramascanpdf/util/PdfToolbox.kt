@@ -4,8 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
@@ -34,7 +34,6 @@ object PdfToolbox {
         MAX("Max", "Paling ringan • Cocok WA")
     }
 
-    /** Gabung 2+ PDF secara lossless (teks tetap utuh!) */
     fun mergePdfs(context: Context, pdfUris: List<Uri>, outputName: String): Result<File> {
         return runCatching {
             require(pdfUris.size >= 2) { "Pilih minimal 2 file PDF untuk digabung." }
@@ -59,18 +58,14 @@ object PdfToolbox {
         }
     }
 
-    /** Pisah / ambil halaman tertentu dari PDF (misal: "1-2,4") secara lossless */
     fun splitPdf(context: Context, sourceFile: File, rangeText: String, outputName: String): Result<File> {
         return runCatching {
             PDDocument.load(sourceFile).use { srcDoc ->
-                val total = srcDoc.numberOfPages
-                val indices = parsePageRange(rangeText, total)
-                require(indices.isNotEmpty()) { "Rentang halaman tidak valid (maks $total halaman)." }
+                val indices = parsePageRange(rangeText, srcDoc.numberOfPages)
+                require(indices.isNotEmpty()) { "Rentang halaman tidak valid (maks ${srcDoc.numberOfPages} hal)." }
                 val outFile = PdfStorageManager.uniqueTargetFile(context, outputName)
                 PDDocument().use { dstDoc ->
-                    indices.forEach { pageIndex ->
-                        dstDoc.importPage(srcDoc.getPage(pageIndex))
-                    }
+                    indices.forEach { pageIndex -> dstDoc.importPage(srcDoc.getPage(pageIndex)) }
                     dstDoc.save(outFile)
                 }
                 outFile
@@ -78,41 +73,68 @@ object PdfToolbox {
         }
     }
 
-    /** Putar semua halaman PDF sebesar 90 / 180 / 270 derajat */
-    fun rotatePdf(context: Context, sourceFile: File, degrees: Int, outputName: String): Result<File> {
-        return runCatching {
-            val outFile = PdfStorageManager.uniqueTargetFile(context, outputName)
-            PDDocument.load(sourceFile).use { doc ->
-                for (i in 0 until doc.numberOfPages) {
-                    val page = doc.getPage(i)
-                    page.rotation = (page.rotation + degrees) % 360
-                }
-                doc.save(outFile)
-            }
-            outFile
-        }
-    }
-
-    /** Kompres PDF: Light = lossless cleanup, Balanced/Max = kompres ukuran hemat WA */
-    fun compressPdf(
+    /** Putar halaman tertentu (pageIndex >= 0) atau semua halaman (pageIndex == -1) */
+    fun rotatePdf(
         context: Context,
         sourceFile: File,
-        level: CompressLevel,
+        degrees: Int,
+        pageIndex: Int,
+        overwriteOriginal: Boolean,
         outputName: String
     ): Result<File> {
         return runCatching {
+            val norm = ((degrees % 360) + 360) % 360
+            val tmpFile = File(context.cacheDir, "rot_${System.currentTimeMillis()}.pdf")
+            PDDocument.load(sourceFile).use { doc ->
+                if (pageIndex in 0 until doc.numberOfPages) {
+                    val p = doc.getPage(pageIndex)
+                    p.rotation = (p.rotation + norm) % 360
+                } else {
+                    for (i in 0 until doc.numberOfPages) {
+                        val p = doc.getPage(i)
+                        p.rotation = (p.rotation + norm) % 360
+                    }
+                }
+                doc.save(tmpFile)
+            }
+            if (overwriteOriginal) {
+                tmpFile.copyTo(sourceFile, overwrite = true)
+                tmpFile.delete()
+                sourceFile
+            } else {
+                val outFile = PdfStorageManager.uniqueTargetFile(context, outputName)
+                tmpFile.copyTo(outFile, overwrite = true)
+                tmpFile.delete()
+                outFile
+            }
+        }
+    }
+
+    /** Hapus 1 halaman tertentu dari PDF (minimal harus tersisa 1 halaman) */
+    fun deletePageFromPdf(sourceFile: File, pageIndex: Int): Result<File> {
+        return runCatching {
+            PDDocument.load(sourceFile).use { doc ->
+                require(doc.numberOfPages > 1) { "Minimal harus tersisa 1 halaman." }
+                require(pageIndex in 0 until doc.numberOfPages) { "Nomor halaman tidak valid." }
+                doc.removePage(pageIndex)
+                val tmp = File(sourceFile.parentFile, ".tmp_del_${System.currentTimeMillis()}.pdf")
+                doc.save(tmp)
+                tmp.copyTo(sourceFile, overwrite = true)
+                tmp.delete()
+            }
+            sourceFile
+        }
+    }
+
+    fun compressPdf(context: Context, sourceFile: File, level: CompressLevel, outputName: String): Result<File> {
+        return runCatching {
             val outFile = PdfStorageManager.uniqueTargetFile(context, outputName)
             if (level == CompressLevel.LIGHT) {
-                // 100% lossless text-preserving rewrite
-                PDDocument.load(sourceFile).use { doc ->
-                    doc.save(outFile)
-                }
+                PDDocument.load(sourceFile).use { doc -> doc.save(outFile) }
                 return@runCatching outFile
             }
-
             val scale = if (level == CompressLevel.BALANCED) 1.5f else 1.05f
             val quality = if (level == CompressLevel.BALANCED) 68 else 42
-
             ParcelFileDescriptor.open(sourceFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 PdfRenderer(pfd).use { renderer ->
                     PDDocument().use { outDoc ->
@@ -123,16 +145,14 @@ object PdfToolbox {
                                 val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
                                 bmp.eraseColor(Color.WHITE)
                                 page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-
                                 val baos = ByteArrayOutputStream()
                                 bmp.compress(Bitmap.CompressFormat.JPEG, quality, baos)
                                 bmp.recycle()
-
                                 val pdPage = PDPage(PDRectangle(page.width.toFloat(), page.height.toFloat()))
                                 outDoc.addPage(pdPage)
-                                val pdImage = JPEGFactory.createFromByteArray(outDoc, baos.toByteArray())
+                                val pdImg = JPEGFactory.createFromByteArray(outDoc, baos.toByteArray())
                                 PDPageContentStream(outDoc, pdPage).use { cs ->
-                                    cs.drawImage(pdImage, 0f, 0f, pdPage.mediaBox.width, pdPage.mediaBox.height)
+                                    cs.drawImage(pdImg, 0f, 0f, pdPage.mediaBox.width, pdPage.mediaBox.height)
                                 }
                             }
                         }
@@ -144,18 +164,11 @@ object PdfToolbox {
         }
     }
 
-    /** Konversi 1 atau banyak foto dari Galeri menjadi file PDF rapi */
-    fun imagesToPdf(
-        context: Context,
-        imageUris: List<Uri>,
-        paperMode: String,
-        outputName: String
-    ): Result<File> {
+    fun imagesToPdf(context: Context, imageUris: List<Uri>, paperMode: String, outputName: String): Result<File> {
         return runCatching {
             require(imageUris.isNotEmpty()) { "Pilih minimal 1 gambar dari galeri." }
             val outFile = PdfStorageManager.uniqueTargetFile(context, outputName)
             val pdfDoc = PdfDocument()
-
             imageUris.forEachIndexed { idx, uri ->
                 val bmp = decodeScaledBitmap(context, uri, 1654) ?: return@forEachIndexed
                 val pageW: Int
@@ -165,57 +178,42 @@ object PdfToolbox {
                     "F4" -> { pageW = 610; pageH = 935 }
                     else -> { pageW = bmp.width; pageH = bmp.height }
                 }
-
                 val info = PdfDocument.PageInfo.Builder(pageW, pageH, idx + 1).create()
                 val page = pdfDoc.startPage(info)
                 val canvas = page.canvas
                 canvas.drawColor(Color.WHITE)
-
                 val margin = if (paperMode == "Auto") 0f else 18f
-                val availW = pageW - margin * 2
-                val availH = pageH - margin * 2
-                val ratio = minOf(availW / bmp.width, availH / bmp.height)
+                val ratio = minOf((pageW - margin * 2) / bmp.width, (pageH - margin * 2) / bmp.height)
                 val dw = bmp.width * ratio
                 val dh = bmp.height * ratio
-                val left = (pageW - dw) / 2f
-                val top = (pageH - dh) / 2f
-                val dst = android.graphics.RectF(left, top, left + dw, top + dh)
-                canvas.drawBitmap(bmp, null, dst, null)
+                canvas.drawBitmap(bmp, null, RectF((pageW - dw) / 2f, (pageH - dh) / 2f, (pageW + dw) / 2f, (pageH + dh) / 2f), null)
                 pdfDoc.finishPage(page)
                 bmp.recycle()
             }
-
             FileOutputStream(outFile).use { pdfDoc.writeTo(it) }
             pdfDoc.close()
             outFile
         }
     }
 
-    /** Tempel Tanda Tangan Digital (PNG transparan) ke halaman PDF */
     fun stampSignatureOnPdf(
         context: Context,
         sourceFile: File,
         signatureBitmap: Bitmap,
-        targetLastPage: Boolean,
+        pageIndex: Int,
         outputName: String
     ): Result<File> {
         return runCatching {
             val outFile = PdfStorageManager.uniqueTargetFile(context, outputName)
             PDDocument.load(sourceFile).use { doc ->
-                val pageIdx = if (targetLastPage) doc.numberOfPages - 1 else 0
-                val page = doc.getPage(pageIdx)
+                val safeIdx = pageIndex.coerceIn(0, doc.numberOfPages - 1)
+                val page = doc.getPage(safeIdx)
                 val pdImg = LosslessFactory.createFromImage(doc, signatureBitmap)
                 val sigW = page.mediaBox.width * 0.28f
                 val sigH = sigW * (signatureBitmap.height.toFloat() / signatureBitmap.width.toFloat())
                 val x = page.mediaBox.width - sigW - 36f
                 val y = 44f
-                PDPageContentStream(
-                    doc,
-                    page,
-                    PDPageContentStream.AppendMode.APPEND,
-                    true,
-                    true
-                ).use { cs ->
+                PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
                     cs.drawImage(pdImg, x, y, sigW, sigH)
                 }
                 doc.save(outFile)
@@ -224,19 +222,12 @@ object PdfToolbox {
         }
     }
 
-    /** Kunci PDF dengan Password */
-    fun protectPdf(
-        context: Context,
-        sourceFile: File,
-        password: String,
-        outputName: String
-    ): Result<File> {
+    fun protectPdf(context: Context, sourceFile: File, password: String, outputName: String): Result<File> {
         return runCatching {
             require(password.length >= 3) { "Password minimal 3 karakter." }
             val outFile = PdfStorageManager.uniqueTargetFile(context, outputName)
             PDDocument.load(sourceFile).use { doc ->
-                val ap = AccessPermission()
-                val spp = StandardProtectionPolicy(password, password, ap).apply {
+                val spp = StandardProtectionPolicy(password, password, AccessPermission()).apply {
                     encryptionKeyLength = 128
                 }
                 doc.protect(spp)
@@ -246,7 +237,6 @@ object PdfToolbox {
         }
     }
 
-    /** Export halaman-halaman PDF ke Galeri (Pictures/noDramaScanPDF) */
     fun exportPdfPagesToGallery(context: Context, sourceFile: File): Result<Int> {
         return runCatching {
             var count = 0
@@ -258,9 +248,7 @@ object PdfToolbox {
                             val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
                             bmp.eraseColor(Color.WHITE)
                             page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-
-                            val filename = "${baseName}_hal_${i + 1}.jpg"
-                            saveBitmapToGallery(context, bmp, filename)
+                            saveBitmapToGallery(context, bmp, "${baseName}_hal_${i + 1}.jpg")
                             bmp.recycle()
                             count++
                         }
@@ -280,30 +268,21 @@ object PdfToolbox {
                 put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/noDramaScanPDF")
             }
             val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
-            resolver.openOutputStream(uri)?.use { out ->
-                bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
-            }
+            resolver.openOutputStream(uri)?.use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 92, out) }
         } else {
             val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "noDramaScanPDF")
             if (!dir.exists()) dir.mkdirs()
-            val file = File(dir, fileName)
-            FileOutputStream(file).use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 92, out) }
+            FileOutputStream(File(dir, fileName)).use { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 92, out) }
         }
     }
 
     private fun decodeScaledBitmap(context: Context, uri: Uri, maxDim: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, bounds)
-        }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         var sample = 1
-        while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
-            sample *= 2
-        }
+        while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        return context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, opts)
-        }
+        return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
     }
 
     private fun parsePageRange(input: String, maxPages: Int): List<Int> {
@@ -315,9 +294,7 @@ object PdfToolbox {
                 val seg = token.split("-")
                 val start = seg.getOrNull(0)?.trim()?.toIntOrNull() ?: return@forEach
                 val end = seg.getOrNull(1)?.trim()?.toIntOrNull() ?: return@forEach
-                for (p in start..end) {
-                    if (p in 1..maxPages) result.add(p - 1)
-                }
+                for (p in start..end) if (p in 1..maxPages) result.add(p - 1)
             } else {
                 val single = token.toIntOrNull() ?: return@forEach
                 if (single in 1..maxPages) result.add(single - 1)

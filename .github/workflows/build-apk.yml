@@ -30,11 +30,11 @@ jobs:
       - name: Rename APK Artifact
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/noDramaScanPDF-v2.1.0-FullTools.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/noDramaScanPDF-v2.3.0-OCRWord.apk
 
       - name: Upload APK ke Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: noDramaScanPDF-v2.1.0-FullTools-APK
-          path: dist/noDramaScanPDF-v2.1.0-FullTools.apk
+          name: noDramaScanPDF-v2.3.0-OCRWord-APK
+          path: dist/noDramaScanPDF-v2.3.0-OCRWord.apk
           retention-days: 30

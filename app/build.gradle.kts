@@ -12,12 +12,9 @@ android {
         applicationId = "com.datadandrama.nodramascanpdf"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.1.0"
-
-        vectorDrawables {
-            useSupportLibrary = true
-        }
+        versionCode = 4
+        versionName = "2.3.0"
+        vectorDrawables { useSupportLibrary = true }
     }
 
     buildTypes {
@@ -28,9 +25,7 @@ android {
                 "proguard-rules.pro"
             )
         }
-        debug {
-            isDebuggable = true
-        }
+        debug { isDebuggable = true }
     }
 
     compileOptions {
@@ -38,9 +33,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    kotlinOptions { jvmTarget = "17" }
 
     buildFeatures {
         compose = true
@@ -69,8 +62,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // Google ML Kit Document Scanner (Auto-crop, Anti-mleyot, Shadow Removal, Filter, PDF)
+    // Google ML Kit Document Scanner
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    // Google ML Kit Text Recognition v2 (Play Services — ringan, on-device OCR untuk PDF Scan -> Word!)
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.2")
 
     // CameraX
     val cameraxVersion = "1.4.0"
@@ -79,6 +74,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     implementation("androidx.camera:camera-view:$cameraxVersion")
 
-    // Apache PDFBox for Android (100% offline lossless Merge, Split, Rotate, Lock, Sign, Compress)
+    // Apache PDFBox for Android (Lossless Merge/Split/Rotate/Compress/Lock/Sign/PDF->Word text engine)
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 }

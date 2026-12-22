@@ -27,16 +27,19 @@ object PdfStorageManager {
         return "${prefix}_${stamp}.pdf"
     }
 
-    fun uniqueTargetFile(context: Context, desiredName: String): File {
+    fun uniqueTargetFile(context: Context, desiredName: String, ext: String = "pdf"): File {
+        val cleanExt = ext.trimStart('.').lowercase(Locale.getDefault())
         val cleanBase = desiredName.trim()
             .removeSuffix(".pdf")
             .removeSuffix(".PDF")
+            .removeSuffix(".docx")
+            .removeSuffix(".DOCX")
             .replace(Regex("[^a-zA-Z0-9._-]"), "_")
             .ifBlank { "Dokumen" }
-        var target = File(getScansDir(context), "$cleanBase.pdf")
+        var target = File(getScansDir(context), "$cleanBase.$cleanExt")
         var idx = 1
         while (target.exists()) {
-            target = File(getScansDir(context), "${cleanBase}_${idx}.pdf")
+            target = File(getScansDir(context), "${cleanBase}_${idx}.$cleanExt")
             idx++
         }
         return target
@@ -45,7 +48,7 @@ object PdfStorageManager {
     fun savePdfFromUri(context: Context, sourceUri: Uri, customName: String? = null): File? {
         return try {
             val baseName = customName?.takeIf { it.isNotBlank() } ?: generateDefaultFileName("Scan")
-            val target = uniqueTargetFile(context, baseName)
+            val target = uniqueTargetFile(context, baseName, "pdf")
             context.contentResolver.openInputStream(sourceUri)?.use { input ->
                 FileOutputStream(target).use { output -> input.copyTo(output) }
             }
@@ -100,20 +103,20 @@ object PdfStorageManager {
 
     fun deletePdf(file: File): Boolean = if (file.exists()) file.delete() else false
 
-    fun openPdf(context: Context, file: File) {
+    fun openExternalFile(context: Context, file: File, mimeType: String) {
         val uri = getShareUri(context, file)
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/pdf")
+            setDataAndType(uri, mimeType)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(Intent.createChooser(intent, "Buka PDF dengan..."))
+        context.startActivity(Intent.createChooser(intent, "Buka ${file.name} dengan..."))
     }
 
-    fun sharePdf(context: Context, file: File) {
+    fun shareFile(context: Context, file: File, mimeType: String = "application/pdf") {
         val uri = getShareUri(context, file)
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
+            type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, file.name)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
