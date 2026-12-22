@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.NoDramaScanPDF" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#0D121D</item>
+        <item name="android:navigationBarColor">#0D121D</item>
+        <item name="android:windowBackground">#0D121D</item>
+    </style>
+</resources>
