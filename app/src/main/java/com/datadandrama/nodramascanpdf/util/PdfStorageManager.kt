@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import com.datadandrama.nodramascanpdf.model.ScannedPdfItem
 import java.io.File
@@ -15,33 +16,38 @@ import java.util.Locale
 
 object PdfStorageManager {
 
-    private fun getScansDir(context: Context): File {
+    fun getScansDir(context: Context): File {
         val dir = File(context.filesDir, "scans")
         if (!dir.exists()) dir.mkdirs()
         return dir
     }
 
-    fun generateDefaultFileName(): String {
+    fun generateDefaultFileName(prefix: String = "Scan"): String {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())
-        return "Scan_${stamp}.pdf"
+        return "${prefix}_${stamp}.pdf"
+    }
+
+    fun uniqueTargetFile(context: Context, desiredName: String): File {
+        val cleanBase = desiredName.trim()
+            .removeSuffix(".pdf")
+            .removeSuffix(".PDF")
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .ifBlank { "Dokumen" }
+        var target = File(getScansDir(context), "$cleanBase.pdf")
+        var idx = 1
+        while (target.exists()) {
+            target = File(getScansDir(context), "${cleanBase}_${idx}.pdf")
+            idx++
+        }
+        return target
     }
 
     fun savePdfFromUri(context: Context, sourceUri: Uri, customName: String? = null): File? {
         return try {
-            val safeName = (customName?.trim()?.takeIf { it.isNotEmpty() } ?: generateDefaultFileName())
-                .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-                .let { if (it.lowercase(Locale.getDefault()).endsWith(".pdf")) it else "$it.pdf" }
-
-            var target = File(getScansDir(context), safeName)
-            if (target.exists()) {
-                val base = safeName.removeSuffix(".pdf")
-                target = File(getScansDir(context), "${base}_${System.currentTimeMillis() % 10000}.pdf")
-            }
-
+            val baseName = customName?.takeIf { it.isNotBlank() } ?: generateDefaultFileName("Scan")
+            val target = uniqueTargetFile(context, baseName)
             context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                FileOutputStream(target).use { output ->
-                    input.copyTo(output)
-                }
+                FileOutputStream(target).use { output -> input.copyTo(output) }
             }
             target
         } catch (e: Exception) {
@@ -50,11 +56,21 @@ object PdfStorageManager {
         }
     }
 
+    fun getUriDisplayName(context: Context, uri: Uri): String {
+        return try {
+            context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+            } ?: "file.pdf"
+        } catch (_: Exception) {
+            "file.pdf"
+        }
+    }
+
     fun listScannedPdfs(context: Context): List<ScannedPdfItem> {
         val dir = getScansDir(context)
         val files = dir.listFiles { f -> f.isFile && f.extension.equals("pdf", ignoreCase = true) }
             ?: return emptyList()
-
         val dateFmt = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale("id", "ID"))
 
         return files
@@ -63,6 +79,7 @@ object PdfStorageManager {
                 ScannedPdfItem(
                     file = file,
                     displayName = file.name,
+                    sizeBytes = file.length(),
                     sizeLabel = formatSize(file.length()),
                     dateLabel = dateFmt.format(Date(file.lastModified())),
                     pageCount = countPdfPages(file)
@@ -73,6 +90,7 @@ object PdfStorageManager {
     fun renamePdf(file: File, newBaseName: String): Boolean {
         val clean = newBaseName.trim()
             .removeSuffix(".pdf")
+            .removeSuffix(".PDF")
             .replace(Regex("[^a-zA-Z0-9._-]"), "_")
         if (clean.isEmpty()) return false
         val target = File(file.parentFile, "$clean.pdf")
@@ -111,7 +129,7 @@ object PdfStorageManager {
         )
     }
 
-    private fun countPdfPages(file: File): Int {
+    fun countPdfPages(file: File): Int {
         return try {
             ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
                 PdfRenderer(pfd).use { renderer -> renderer.pageCount }
@@ -121,7 +139,7 @@ object PdfStorageManager {
         }
     }
 
-    private fun formatSize(bytes: Long): String {
+    fun formatSize(bytes: Long): String {
         val kb = bytes / 1024.0
         return if (kb >= 1024.0) {
             String.format(Locale.US, "%.2f MB", kb / 1024.0)

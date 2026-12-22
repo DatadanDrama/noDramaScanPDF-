@@ -12,8 +12,8 @@ android {
         applicationId = "com.datadandrama.nodramascanpdf"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "2.0.0"
+        versionCode = 2
+        versionName = "2.1.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -29,7 +29,6 @@ android {
             )
         }
         debug {
-            applicationIdSuffix = ""
             isDebuggable = true
         }
     }
@@ -51,6 +50,9 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/DEPENDENCIES"
+            excludes += "/META-INF/LICENSE*"
+            excludes += "/META-INF/NOTICE*"
         }
     }
 }
@@ -60,7 +62,6 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.activity:activity-compose:1.9.3")
 
-    // Jetpack Compose BOM (Material 3)
     implementation(platform("androidx.compose:compose-bom:2024.11.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
@@ -71,10 +72,13 @@ dependencies {
     // Google ML Kit Document Scanner (Auto-crop, Anti-mleyot, Shadow Removal, Filter, PDF)
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
 
-    // CameraX (pendukung modul kamera kustom untuk pengembangan lanjutan)
+    // CameraX
     val cameraxVersion = "1.4.0"
     implementation("androidx.camera:camera-core:$cameraxVersion")
     implementation("androidx.camera:camera-camera2:$cameraxVersion")
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     implementation("androidx.camera:camera-view:$cameraxVersion")
+
+    // Apache PDFBox for Android (100% offline lossless Merge, Split, Rotate, Lock, Sign, Compress)
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 }
